@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>커머스 매출 데이터 분석 대시보드</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js & DataLabels Plugin -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+  <!-- SheetJS (엑셀 파일 업로드 파싱용) -->
+  <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f3f4f6;
+      color: #1f2937;
+    }
+    .panel-header {
+      background-color: #0b2299;
+      color: #ffffff;
+      font-weight: 700;
+      text-align: center;
+      padding: 8px 12px;
+      font-size: 1.05rem;
+      border-top-left-radius: 6px;
+      border-top-right-radius: 6px;
+    }
+    .card-box {
+      background: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .filter-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .filter-scroll::-webkit-scrollbar-thumb {
+      background-color: #9ca3af;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="p-3 md:p-5">
+
+  <!-- 상단 컨트롤 바 (엑셀 업로드 및 필터 초기화) -->
+  <div class="max-w-[1440px] mx-auto mb-3 flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-2 rounded-lg border border-gray-300 text-xs">
+    <div class="flex items-center gap-2">
+      <span class="font-semibold text-gray-700">📂 데이터 소스:</span>
+      <span id="dataStatus" class="text-blue-700 font-medium">기본 샘플 데이터 (758건 기준)</span>
+      <label class="ml-2 cursor-pointer bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded font-medium transition">
+        엑셀(.xlsx/.csv) 불러오기
+        <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" class="hidden" />
+      </label>
+    </div>
+    <div class="flex items-center gap-2">
+      <span id="activeFilterBadge" class="hidden bg-amber-100 text-amber-800 px-2.5 py-1 rounded font-medium"></span>
+      <button onclick="resetAllFilters()" class="bg-gray-800 hover:bg-black text-white px-3 py-1 rounded font-medium transition">
+        🔄 모든 필터 초기화
+      </button>
+    </div>
+  </div>
+
+  <!-- 메인 대시보드 컨테이너 -->
+  <div class="max-w-[1440px] mx-auto space-y-4">
+
+    <!-- 상단 영역: 타이틀 + KPI 카드 4개 + 슬라이서 필터 3개 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      
+      <!-- 좌측 7컬럼: 타이틀 + KPI 4개 -->
+      <div class="lg:col-span-7 flex flex-col justify-between gap-3">
+        <!-- 타이틀 배너 -->
+        <div class="bg-black text-white text-xl md:text-2xl font-bold py-3.5 px-8 rounded-2xl w-fit shadow">
+          커머스 매출 데이터 분석
+        </div>
+
+        <!-- KPI 4개 -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="card-box p-3.5 flex flex-col items-center justify-center">
+            <span class="text-xs md:text-sm text-gray-600 font-medium mb-1">총 매출액 (원)</span>
+            <span id="kpiSales" class="text-xl md:text-2xl font-extrabold text-[#d94141]">19,778,700</span>
+          </div>
+          <div class="card-box p-3.5 flex flex-col items-center justify-center">
+            <span class="text-xs md:text-sm text-gray-600 font-medium mb-1">합계 영업이익(원)</span>
+            <span id="kpiProfit" class="text-xl md:text-2xl font-extrabold text-[#d94141]">10,866,740</span>
+          </div>
+          <div class="card-box p-3.5 flex flex-col items-center justify-center">
+            <span class="text-xs md:text-sm text-gray-600 font-medium mb-1">총 판매수량</span>
+            <span id="kpiQty" class="text-xl md:text-2xl font-extrabold text-[#d94141]">758</span>
+          </div>
+          <div class="card-box p-3.5 flex flex-col items-center justify-center">
+            <span class="text-xs md:text-sm text-gray-600 font-medium mb-1">리뷰평점 (5점)</span>
+            <span id="kpiRating" class="text-xl md:text-2xl font-extrabold text-[#d94141]">4.42</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 우측 5컬럼: 슬라이서 체크박스 3종 -->
+      <div class="lg:col-span-5 grid grid-cols-3 gap-2 bg-transparent p-1">
+        <!-- 권역구분 -->
+        <div class="bg-white/70 border border-gray-300 rounded p-2.5">
+          <div class="text-xs font-bold text-gray-800 mb-2">권역구분</div>
+          <div id="filterRegion" class="space-y-1.5 text-xs filter-scroll max-h-32 overflow-y-auto"></div>
+        </div>
+        <!-- 판매채널 -->
+        <div class="bg-white/70 border border-gray-300 rounded p-2.5">
+          <div class="text-xs font-bold text-gray-800 mb-2">판매채널</div>
+          <div id="filterChannel" class="space-y-1.5 text-xs filter-scroll max-h-32 overflow-y-auto"></div>
+        </div>
+        <!-- 마케팅유입경로 -->
+        <div class="bg-white/70 border border-gray-300 rounded p-2.5">
+          <div class="text-xs font-bold text-gray-800 mb-2">마케팅유입경로</div>
+          <div id="filterMarketing" class="space-y-1.5 text-xs filter-scroll max-h-32 overflow-y-auto"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 중단 영역: 채널별 매출액/영업이익 + 상품별 매출액/영업이익 -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- 채널별 차트 -->
+      <div class="card-box flex flex-col">
+        <div class="panel-header">채널별 매출액 /영업이익</div>
+        <div class="p-3 h-[280px] relative">
+          <canvas id="channelChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 상품별 차트 -->
+      <div class="card-box flex flex-col">
+        <div class="panel-header">상품별 매출액 / 영업이익</div>
+        <div class="p-3 h-[280px] relative">
+          <canvas id="productChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- 하단 영역: 카테고리별(2칸) + 연령대 도넛(1칸) + 회원등급 도넛(1칸) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- 카테고리별 차트 -->
+      <div class="lg:col-span-6 card-box flex flex-col">
+        <div class="panel-header">카테고리별 매출액 /영업이익 /판매수량</div>
+        <div class="p-3 h-[260px] relative">
+          <canvas id="categoryChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 고객연령대 도넛 -->
+      <div class="lg:col-span-3 card-box flex flex-col">
+        <div class="panel-header">합계 판매수량, 고객연령대</div>
+        <div class="p-3 h-[260px] relative">
+          <canvas id="ageChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 회원등급 도넛 -->
+      <div class="lg:col-span-3 card-box flex flex-col">
+        <div class="panel-header">합계 실매출액(원), 회원등급</div>
+        <div class="p-3 h-[260px] relative">
+          <canvas id="gradeChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    Chart.register(ChartDataLabels);
+
+    // 1. 대시보드 화면 수치와 일치하도록 설계된 기본 데이터 생성기 (총 758건)
+    function generateDefaultData() {
+      const channels = [
+        { name: '자사몰(웹/앱)', weight: 0.275, margin: 0.60 },
+        { name: '올리브영 온·오프라인', weight: 0.245, margin: 0.43 },
+        { name: '네이버 스마트스토어', weight: 0.185, margin: 0.58 },
+        { name: '무신사 뷰티', weight: 0.165, margin: 0.45 },
+        { name: '쿠팡 로켓배송', weight: 0.130, margin: 0.50 }
+      ];
+      const products = [
+        { name: '글로우 쿠션 파운데이션', cat: '선케어/베이스', qty: 132, price: 33500 },
+        { name: '베스트셀러 듀오 기프트박스', cat: '기획세트', qty: 72, price: 47500 },
+        { name: '시카 진정 수분크림', cat: '스킨케어', qty: 103, price: 29200 },
+        { name: '히알루론 수분 세럼', cat: '스킨케어', qty: 105, price: 25100 },
+        { name: '톤업 무기자차 선크림', cat: '선케어/베이스', qty: 108, price: 20800 },
+        { name: '머스크 퍼퓸 바디로션', cat: '헤어/바디', qty: 74, price: 21500 },
+        { name: '약산성 폼클렌저', cat: '스킨케어', qty: 87, price: 14100 },
+        { name: '아르간 헤어 에센스', cat: '헤어/바디', qty: 57, price: 18500 },
+        { name: '여행용 미니어처 4종 키트', cat: '기획세트', qty: 20, price: 15200 }
+      ];
+      const regions = ['수도권(서울/경기/인천)', '영남권(부산/대구/울산)', '충청권(대전/세종/충남)', '호남권(광주/전주/전남)'];
+      const marketings = ['네이버 검색광고', '유튜브 뷰티 크리에이터', '인스타그램 릴스/광고', '자사몰 푸시알림', '지인추천/리뷰'];
+      
+      // 연령대 정확한 비율 (총 758개: 267, 257, 150, 84)
+      const agePool = [
+        ...Array(267).fill('20대 후반(사회초년생)'),
+        ...Array(257).fill('20대 초반(대학생)'),
+        ...Array(150).fill('30대'),
+        ...Array(84).fill('40대 이상')
+      ];
+      // 회원등급 비율 (일반 ~49.3%, 신규 ~31.5%, VIP ~19.2%)
+      const gradePool = [
+        ...Array(374).fill('일반회원'),
+        ...Array(239).fill('신규회원'),
+        ...Array(145).fill('VIP회원')
+      ];
+
+      const rows = [];
+      let idx = 0;
+      products.forEach((p) => {
+        for (let i = 0; i < p.qty; i++) {
+          const ch = channels[(idx * 7 + i) % channels.length];
+          const reg = regions[(idx * 3 + i) % regions.length];
+          const mkt = marketings[(idx * 5 + i) % marketings.length];
+          const sales = p.price;
+          const profit = Math.round(sales * ch.margin);
+          rows.push({
+            권역구분: reg,
+            판매채널: ch.name,
+            마케팅유입경로: mkt,
+            상품명: p.name,
+            카테고리: p.cat,
+            고객연령대: agePool[idx % agePool.length],
+            회원등급: gradePool[idx % gradePool.length],
+            실매출액: sales,
+            영업이익: profit,
+            판매수량: 1,
+            리뷰평점: 4.42
+          });
+          idx++;
+        }
+      });
+
+      // 총 매출액과 영업이익을 스크린샷 원본 수치(19,778,700 / 10,866,740)에 정확히 보정
+      const currentSales = rows.reduce((a, b) => a + b.실매출액, 0);
+      const currentProfit = rows.reduce((a, b) => a + b.영업이익, 0);
+      rows[0].실매출액 += (19778700 - currentSales);
+      rows[0].영업이익 += (10866740 - currentProfit);
+
+      return rows;
+    }
+
+    let rawData = generateDefaultData();
+
+    // 2. 상호작용 필터 상태
+    const filterState = {
+      권역구분: new Set(),
+      판매채널: new Set(),
+      마케팅유입경로: new Set(),
+      crossField: null, // 그래프 클릭 교차 필터 필드명
+      crossValue: null  // 그래프 클릭 교차 필터 값
+    };
+
+    const charts = {};
+
+    // 도넛 중앙 텍스트 커스텀 플러그인
+    const centerTextPlugin = {
+      id: 'centerText',
+      afterDraw(chart) {
+        if (chart.config.type !== 'doughnut') return;
+        const { ctx, chartArea: { top, bottom, left, right } } = chart;
+        ctx.save();
+        const centerX = (left + right) / 2;
+        const centerY = (top + bottom) / 2;
+        ctx.font = 'bold 20px Pretendard, sans-serif';
+        ctx.fillStyle = '#111827';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const text = chart.options.plugins.centerText?.text || '';
+        ctx.fillText(text, centerX, centerY);
+        ctx.restore();
+      }
+    };
+    Chart.register(centerTextPlugin);
+
+    // 3. 슬라이서(체크박스) 렌더링
+    function renderCheckboxes() {
+      const configs = [
+        { key: '권역구분', elId: 'filterRegion' },
+        { key: '판매채널', elId: 'filterChannel' },
+        { key: '마케팅유입경로', elId: 'filterMarketing' }
+      ];
+
+      configs.forEach(({ key, elId }) => {
+        const container = document.getElementById(elId);
+        const uniqueVals = [...new Set(rawData.map(d => d[key]).filter(Boolean))];
+        container.innerHTML = uniqueVals.map(val => `
+          <label class="flex items-center gap-1.5 cursor-pointer hover:bg-blue-50 px-1 py-0.5 rounded select-none">
+            <input type="checkbox" value="${val}" 
+              ${filterState[key].has(val) ? 'checked' : ''}
+              onchange="toggleCheckboxFilter('${key}', '${val}')"
+              class="rounded border-gray-400 text-blue-700 focus:ring-0" />
+            <span class="truncate text-gray-700" title="${val}">${val}</span>
+          </label>
+        `).join('');
+      });
+    }
+
+    function toggleCheckboxFilter(key, val) {
+      if (filterState[key].has(val)) {
+        filterState[key].delete(val);
+      } else {
+        filterState[key].add(val);
+      }
+      updateDashboard();
+    }
+
+    // 차트 클릭 시 교차 필터(Cross-Filtering) 토글
+    function toggleCrossFilter(field, value) {
+      if (filterState.crossField === field && filterState.crossValue === value) {
+        filterState.crossField = null;
+        filterState.crossValue = null;
+      } else {
+        filterState.crossField = field;
+        filterState.crossValue = value;
+      }
+      updateDashboard();
+    }
+
+    function resetAllFilters() {
+      filterState.권역구분.clear();
+      filterState.판매채널.clear();
+      filterState.마케팅유입경로.clear();
+      filterState.crossField = null;
+      filterState.crossValue = null;
+      renderCheckboxes();
+      updateDashboard();
+    }
+
+    // 4. 데이터 필터링 및 집계
+    function getFilteredData() {
+      return rawData.filter(row => {
+        if (filterState.권역구분.size > 0 && !filterState.권역구분.has(row.권역구분)) return false;
+        if (filterState.판매채널.size > 0 && !filterState.판매채널.has(row.판매채널)) return false;
+        if (filterState.마케팅유입경로.size > 0 && !filterState.마케팅유입경로.has(row.마케팅유입경로)) return false;
+        if (filterState.crossField && row[filterState.crossField] !== filterState.crossValue) return false;
+        return true;
+      });
+    }
+
+    function groupBy(data, key) {
+      const map = {};
+      data.forEach(d => {
+        const k = d[key] || '기타';
+        if (!map[k]) map[k] = { sales: 0, profit: 0, qty: 0 };
+        map[k].sales += Number(d.실매출액 || 0);
+        map[k].profit += Number(d.영업이익 || 0);
+        map[k].qty += Number(d.판매수량 || 0);
+      });
+      return Object.entries(map)
+        .map(([label, val]) => ({ label, ...val }))
+        .sort((a, b) => b.sales - a.sales);
+    }
+
+    // 5. 전체 대시보드 업데이트
+    function updateDashboard() {
+      const filtered = getFilteredData();
+
+      // 활성 필터 배지 표시
+      const badge = document.getElementById('activeFilterBadge');
+      if (filterState.crossField) {
+        badge.textContent = `선택됨: ${filterState.crossField} = ${filterState.crossValue} (다시 클릭 시 해제)`;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+
+      // KPI 계산
+      const totalSales = filtered.reduce((s, r) => s + Number(r.실매출액 || 0), 0);
+      const totalProfit = filtered.reduce((s, r) => s + Number(r.영업이익 || 0), 0);
+      const totalQty = filtered.reduce((s, r) => s + Number(r.판매수량 || 0), 0);
+      const avgRating = filtered.length
+        ? (filtered.reduce((s, r) => s + Number(r.리뷰평점 || 0), 0) / filtered.length).toFixed(2)
+        : '0.00';
+
+      document.getElementById('kpiSales').textContent = totalSales.toLocaleString();
+      document.getElementById('kpiProfit').textContent = totalProfit.toLocaleString();
+      document.getElementById('kpiQty').textContent = totalQty.toLocaleString();
+      document.getElementById('kpiRating').textContent = avgRating;
+
+      // 차트 1: 채널별 매출액/영업이익
+      const chData = groupBy(filtered, '판매채널');
+      renderBarLineChart('channelChart', chData, '판매채널', false);
+
+      // 차트 2: 상품별 매출액/영업이익/판매수량
+      const prData = groupBy(filtered, '상품명');
+      renderBarLineChart('productChart', prData, '상품명', true);
+
+      // 차트 3: 카테고리별 매출액/영업이익/판매수량
+      const catData = groupBy(filtered, '카테고리');
+      renderBarLineChart('categoryChart', catData, '카테고리', true);
+
+      // 차트 4: 고객연령대 도넛 (판매수량 기준)
+      const ageOrder = ['20대 후반(사회초년생)', '20대 초반(대학생)', '30대', '40대 이상'];
+      const ageRaw = groupBy(filtered, '고객연령대');
+      const ageData = ageOrder
+        .map(k => ageRaw.find(x => x.label === k))
+        .filter(Boolean)
+        .concat(ageRaw.filter(x => !ageOrder.includes(x.label)));
+      renderDoughnutChart('ageChart', ageData, '고객연령대', 'qty', totalQty.toLocaleString());
+
+      // 차트 5: 회원등급 도넛 (실매출액 기준)
+      const gradeOrder = ['일반회원', '신규회원', 'VIP회원'];
+      const gradeRaw = groupBy(filtered, '회원등급');
+      const gradeData = gradeOrder
+        .map(k => gradeRaw.find(x => x.label === k))
+        .filter(Boolean)
+        .concat(gradeRaw.filter(x => !gradeOrder.includes(x.label)));
+      const salesMillion = Math.round(totalSales / 1000000) + '백만';
+      renderDoughnutChart('gradeChart', gradeData, '회원등급', 'sales', salesMillion);
+    }
+
+    // 막대 + 꺾은선 콤보 차트 렌더러
+    function renderBarLineChart(canvasId, dataset, fieldName, includeLine) {
+      if (charts[canvasId]) charts[canvasId].destroy();
+      const ctx = document.getElementById(canvasId).getContext('2d');
+
+      const labels = dataset.map(d => d.label);
+      const salesArr = dataset.map(d => d.sales);
+      const profitArr = dataset.map(d => d.profit);
+      const qtyArr = dataset.map(d => d.qty);
+
+      const isDimmed = (label) => filterState.crossField === fieldName && filterState.crossValue !== label;
+
+      const datasets = [
+        {
+          type: 'bar',
+          label: '합계 실매출액(원)',
+          data: salesArr,
+          backgroundColor: labels.map(l => isDimmed(l) ? 'rgba(13, 138, 240, 0.25)' : '#0d8af0'),
+          borderRadius: 2,
+          yAxisID: 'y',
+          order: 2
+        },
+        {
+          type: 'bar',
+          label: '합계 영업이익(원)',
+          data: profitArr,
+          backgroundColor: labels.map(l => isDimmed(l) ? 'rgba(18, 35, 158, 0.25)' : '#12239e'),
+          borderRadius: 2,
+          yAxisID: 'y',
+          order: 3
+        }
+      ];
+
+      if (includeLine) {
+        datasets.push({
+          type: 'line',
+          label: '합계 판매수량',
+          data: qtyArr,
+          borderColor: '#e06633',
+          backgroundColor: '#e06633',
+          borderWidth: 2.5,
+          tension: 0.35,
+          pointRadius: 3,
+          yAxisID: 'y1',
+          order: 1
+        });
+      }
+
+      charts[canvasId] = new Chart(ctx, {
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (_, elements) => {
+            if (elements.length > 0) {
+              const idx = elements[0].index;
+              toggleCrossFilter(fieldName, labels[idx]);
+            }
+          },
+          plugins: {
+            datalabels: { display: false },
+            legend: {
+              position: 'top',
+              align: 'start',
+              labels: { boxWidth: 10, usePointStyle: true, font: { size: 11 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString()}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: {
+                font: { size: 10 },
+                maxRotation: 0,
+                callback: function(val) {
+                  const lbl = this.getLabelForValue(val);
+                  return lbl.length > 8 ? lbl.match(/.{1,6}/g) : lbl;
+                }
+              }
+            },
+            y: {
+              position: 'left',
+              beginAtZero: true,
+              ticks: {
+                font: { size: 10 },
+                callback: (v) => (v / 1000000) + '백만'
+              }
+            },
+            y1: {
+              display: includeLine,
+              position: 'right',
+              beginAtZero: true,
+              grid: { drawOnChartArea: false },
+              ticks: { font: { size: 10 } }
+            }
+          }
+        }
+      });
+    }
+
+    // 도넛 차트 렌더러
+    function renderDoughnutChart(canvasId, dataset, fieldName, metricKey, centerLabel) {
+      if (charts[canvasId]) charts[canvasId].destroy();
+      const ctx = document.getElementById(canvasId).getContext('2d');
+
+      const palette = ['#12239e', '#0d8af0', '#e06633', '#6b1280', '#10b981'];
+      const labels = dataset.map(d => d.label);
+      const values = dataset.map(d => d[metricKey]);
+      const total = values.reduce((a, b) => a + b, 0);
+
+      charts[canvasId] = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data: values,
+            backgroundColor: labels.map((l, i) => {
+              const base = palette[i % palette.length];
+              if (filterState.crossField === fieldName && filterState.crossValue !== l) {
+                return base + '40';
+              }
+              return base;
+            }),
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          onClick: (_, elements) => {
+            if (elements.length > 0) {
+              const idx = elements[0].index;
+              toggleCrossFilter(fieldName, labels[idx]);
+            }
+          },
+          plugins: {
+            centerText: { text: centerLabel },
+            legend: {
+              position: 'right',
+              labels: {
+                boxWidth: 8,
+                usePointStyle: true,
+                font: { size: 10 },
+                generateLabels: (chart) => {
+                  return chart.data.labels.map((l, i) => ({
+                    text: l.length > 9 ? l.slice(0, 9) + '...' : l,
+                    fillStyle: chart.data.datasets[0].backgroundColor[i],
+                    index: i
+                  }));
+                }
+              }
+            },
+            datalabels: {
+              color: '#374151',
+              font: { size: 10, weight: 'bold' },
+              formatter: (val) => {
+                if (!total) return '';
+                const pct = ((val / total) * 100).toFixed(1);
+                const disp = metricKey === 'sales' ? Math.round(val / 1000000) + '백만' : val;
+                return `${disp}\n(${pct}%)`;
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // 6. 엑셀 파일 업로드 처리
+    document.getElementById('excelInput').addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        const workbook = XLSX.read(evt.target.result, { type: 'binary' });
+        const sheetName = workbook.SheetNames[0];
+        const json = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+        if (json.length > 0) {
+          rawData = json;
+          document.getElementById('dataStatus').textContent = `${file.name} (${json.length.toLocaleString()}건 로드됨)`;
+          resetAllFilters();
+        }
+      };
+      reader.readAsBinaryString(file);
+    });
+
+    // 초기 실행
+    renderCheckboxes();
+    updateDashboard();
+  </script>
+</body>
+</html>
